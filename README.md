@@ -8,8 +8,9 @@ Implementación académica de la API de Gestión de Contenido y Orquestación Ed
   - Los 14 endpoints, códigos HTTP (`200`, `201`, `202`, `204`, `404`, `409`, `422`, `504`), uso de `Idempotency-Key`, ciclo de estados (`BORRADOR → EN_REVISION → PUBLICADO → ARCHIVADO`, con retorno `EN_REVISION → BORRADOR`), `frozen_template` y `allow_published_edit`.
 - **Decisiones técnicas de implementación (no son requisitos del profesor)**:
   - Lenguaje y framework: **Python + FastAPI + Uvicorn**, siguiendo el material del curso (`API/fastapi_material.pdf`).
-  - Persistencia: **SQLite** (`cms_core.db`) para ejecución local sencilla sin servidores externos de base de datos.
+  - Persistencia dual: **Postgres** cuando se define `DATABASE_URL` (para producción en Vercel/Neon) y **SQLite** (`cms_core.db`) por defecto para desarrollo local sin servidores externos.
   - Datos semilla iniciales: 2 plantillas base (`DEV_BLOG` y `LANDING_CV`) creadas automáticamente al iniciar si la tabla `templates` está vacía.
+  - Protección básica de escrituras: si se configura `CMS_ADMIN_TOKEN` en el servidor, las rutas `POST`, `PUT` y `DELETE` exigen la cabecera `X-API-Key` (`401` si falta o no coincide). **Nota**: es una protección básica para la demostración académica, **no** un sistema completo de autenticación ni gestión de usuarios.
 
 ## Datos pendientes / decisiones provisionales
 
@@ -76,4 +77,4 @@ curl -s http://localhost:8000/api/v1/templates
 - No incluye `GET /api/v1/documents` porque no existe en la especificación original.
 - Las integraciones externas están desacopladas y simuladas localmente cuando no se configuran URLs reales (`CMS_REVIEW_AGENT_URL`, `CMS_STATIC_PIPELINE_URL`, `CMS_ANALYTICS_SERVICE_URL`).
 - En `GET /api/v1/documents/{document_id}/metrics`, el PDF declara `?date_from` y `?date_to` pero no define su formato exacto ni sus reglas de agregación; en modo simulado solo se valida consistencia básica (`date_from <= date_to`) sin filtrar métricas reales.
-- No hay autenticación/autorización implementada en esta versión académica.
+- La protección con `CMS_ADMIN_TOKEN` / `X-API-Key` es una medida básica de demostración para evitar escrituras públicas abiertas; no sustituye un sistema de autenticación completo (OAuth/JWT/roles).

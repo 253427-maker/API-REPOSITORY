@@ -1,4 +1,4 @@
-"""Configuración técnica provisional de cms-core-api."""
+"""Configuración técnica de cms-core-api."""
 
 import os
 from pathlib import Path
@@ -6,13 +6,28 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("CMS_DB_PATH", str(BASE_DIR / "cms_core.db")))
 
-# Orígenes permitidos para el frontend local (Vite)
-CORS_ORIGINS = [
+# Si se define DATABASE_URL (postgres:// o postgresql://), se usa Postgres persistente.
+# Si queda vacío, se usa SQLite local (DB_PATH) para desarrollo y pruebas.
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+# Protección básica de escrituras para demostración (no sustituye un sistema completo de usuarios).
+# Si está definido, las rutas POST/PUT/DELETE exigen la cabecera X-API-Key coincidente.
+CMS_ADMIN_TOKEN = os.getenv("CMS_ADMIN_TOKEN", "").strip()
+
+_DEFAULT_CORS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:4173",
     "http://127.0.0.1:4173",
 ]
+
+_EXTRA_CORS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+CORS_ORIGINS = list(dict.fromkeys([*_DEFAULT_CORS, *_EXTRA_CORS]))
 
 # Modo de integración con servicios externos vecinos:
 # "simulated" responde con adaptadores locales desacoplados;

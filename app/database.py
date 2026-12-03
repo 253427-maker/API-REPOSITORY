@@ -1,4 +1,4 @@
-"""Capa de persistencia SQLite (decisión técnica del proyecto) y datos semilla."""
+"""Capa de persistencia dual: Postgres (DATABASE_URL) o SQLite local."""
 
 import json
 import sqlite3
@@ -6,7 +6,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from .config import DB_PATH
+from .config import DATABASE_URL, DB_PATH
+
+_DB_INITIALIZED = False
 
 
 def utc_now_iso() -> str:
@@ -19,8 +21,44 @@ def new_uuid() -> str:
     return str(uuid.uuid4())
 
 
-def get_connection() -> sqlite3.Connection:
-    """Abre una conexión SQLite con row_factory de diccionario."""
+def _is_postgres() -> bool:
+    return DATABASE_URL.startswith("postgres://") or DATABASE_URL.startswith("postgresql://")
+
+
+class _PgConnectionWrapper:
+    """Adapta placeholders '?' de SQLite a '%s' de psycopg para mantener un solo SQL."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def execute(self, sql: str, params: tuple[Any, ...] | list[Any] = ()) -> Any:
+        pg_sql = sql.replace("?", "%s")
+        if "INSERT OR IGNORE INTO idempotency_keys" in pg_sql:
+            pg_sql = pg_sql.replace("INSERT OR IGNORE INTO idempotency_keys", "INSERT INTO idempotency_keys")
+            pg_sql = f"{pg_sql.rstrip()} ON CONFLICT (idem_key, endpoint) DO NOTHING"
+        return self._conn.execute(pg_sql, params)
+
+    def executescript(self, script: str) -> None:
+        for stmt in script.split(";"):
+            cleaned = stmt.strip()
+            if cleaned:
+                self._conn.execute(cleaned)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def _raw_connection() -> Any:
+    if _is_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+
+        conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+        return _PgConnectionWrapper(conn)
+
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -28,9 +66,17 @@ def get_connection() -> sqlite3.Connection:
     return conn
 
 
+def get_connection() -> Any:
+    """Abre una conexión a Postgres o SQLite asegurando que el esquema exista."""
+    if not _DB_INITIALIZED:
+        init_db()
+    return _raw_connection()
+
+
 def init_db() -> None:
     """Crea las tablas iniciales e inserta plantillas semilla si no existen."""
-    conn = get_connection()
+    global _DB_INITIALIZED
+    conn = _raw_connection()
     try:
         conn.executescript(
             """
@@ -75,11 +121,12 @@ def init_db() -> None:
         if count == 0:
             _seed_templates(conn)
         conn.commit()
+        _DB_INITIALIZED = True
     finally:
         conn.close()
 
 
-def _seed_templates(conn: sqlite3.Connection) -> None:
+def _seed_templates(conn: Any) -> None:
     """Inserta dos plantillas base usando únicamente ejemplos confirmados del PDF."""
     now = utc_now_iso()
     seeds: list[dict[str, Any]] = [

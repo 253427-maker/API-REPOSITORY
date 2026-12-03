@@ -13,12 +13,14 @@ def client(tmp_path: Path):
     db_file = tmp_path / "test_cms.db"
     os.environ["CMS_DB_PATH"] = str(db_file)
     os.environ["CMS_SIMULATE_ASYNC_202"] = "false"
+    os.environ["CMS_ADMIN_TOKEN"] = ""
 
     import app.config as config
     import app.database as database
     import app.integrations as integrations
     import app.main as main
 
+    database._DB_INITIALIZED = False
     importlib.reload(config)
     importlib.reload(database)
     importlib.reload(integrations)
@@ -310,3 +312,53 @@ def test_async_202_and_metrics_date_filters(tmp_path: Path):
             assert m_bad.status_code == 422
     finally:
         os.environ["CMS_SIMULATE_ASYNC_202"] = "false"
+
+
+def test_write_protection_with_x_api_key(client: TestClient):
+    os.environ["CMS_ADMIN_TOKEN"] = "clave-prueba-123"
+    try:
+        # Lectura GET sigue disponible
+        assert client.get("/api/v1/templates").status_code == 200
+
+        payload = {
+            "title": "Documento Protegido",
+            "slug": "documento-protegido",
+            "content_type": "DEV_BLOG",
+            "template_id": "0192a3b4-0000-7000-8000-000000000001",
+            "canvas_blocks": [
+                {"block_type": "HEADING", "order_index": 1, "content_payload": {"text": "Hola"}}
+            ],
+        }
+
+        # Sin X-API-Key -> 401
+        res_no_key = client.post("/api/v1/documents", headers={"Idempotency-Key": "k1"}, json=payload)
+        assert res_no_key.status_code == 401
+
+        # Con X-API-Key incorrecta -> 401
+        res_bad_key = client.post(
+            "/api/v1/documents",
+            headers={"Idempotency-Key": "k2", "X-API-Key": "incorrecta"},
+            json=payload,
+        )
+        assert res_bad_key.status_code == 401
+
+        # Con X-API-Key válida -> 201
+        res_ok = client.post(
+            "/api/v1/documents",
+            headers={"Idempotency-Key": "k3", "X-API-Key": "clave-prueba-123"},
+            json=payload,
+        )
+        assert res_ok.status_code == 201
+        doc_id = res_ok.json()["document_id"]
+
+        # DELETE sin clave -> 401; con clave -> 204
+        assert client.delete(f"/api/v1/documents/{doc_id}").status_code == 401
+        assert (
+            client.delete(
+                f"/api/v1/documents/{doc_id}",
+                headers={"X-API-Key": "clave-prueba-123"},
+            ).status_code
+            == 204
+        )
+    finally:
+        os.environ["CMS_ADMIN_TOKEN"] = ""

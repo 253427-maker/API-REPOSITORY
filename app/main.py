@@ -1,11 +1,13 @@
 """Aplicación FastAPI principal para cms-core-api (14 endpoints del contrato)."""
 
 import base64
+import hmac
 import json
+import os
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -64,6 +66,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def require_admin_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Protección básica de escrituras para demostración usando CMS_ADMIN_TOKEN."""
+    expected = os.getenv("CMS_ADMIN_TOKEN", "").strip()
+    if not expected:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Se requiere una clave válida en la cabecera X-API-Key para realizar cambios.",
+        )
 
 
 def _check_idempotency(conn, idem_key: str | None, endpoint: str) -> JSONResponse | None:
@@ -173,7 +189,7 @@ def health_check():
 
 
 # 1. Creación de Plantilla
-@app.post("/api/v1/templates", response_model=TemplateCreateOut, status_code=status.HTTP_201_CREATED, tags=["Plantillas"])
+@app.post("/api/v1/templates", response_model=TemplateCreateOut, status_code=status.HTTP_201_CREATED, tags=["Plantillas"], dependencies=[Depends(require_admin_key)])
 def create_template(
     body: TemplateCreateIn,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -275,7 +291,7 @@ def list_templates(
 
 
 # 3. Actualización de Plantilla
-@app.put("/api/v1/templates/{template_id}", response_model=TemplateUpdateOut, tags=["Plantillas"])
+@app.put("/api/v1/templates/{template_id}", response_model=TemplateUpdateOut, tags=["Plantillas"], dependencies=[Depends(require_admin_key)])
 def update_template(template_id: str, body: TemplateUpdateIn):
     if len(body.metadata_contract) == 0:
         raise HTTPException(status_code=422, detail="metadata_contract no puede estar vacío.")
@@ -334,7 +350,7 @@ def update_template(template_id: str, body: TemplateUpdateIn):
 
 
 # 4. Eliminación de Plantilla con Reasignación Híbrida
-@app.delete("/api/v1/templates/{template_id}", response_model=TemplateDeleteOut, tags=["Plantillas"])
+@app.delete("/api/v1/templates/{template_id}", response_model=TemplateDeleteOut, tags=["Plantillas"], dependencies=[Depends(require_admin_key)])
 def delete_template(
     template_id: str,
     fallback_template_id: str | None = Query(default=None),
@@ -402,7 +418,7 @@ def delete_template(
 
 
 # 5. Creación de Documento en Borrador
-@app.post("/api/v1/documents", response_model=DocumentCreateOut, status_code=status.HTTP_201_CREATED, tags=["Documentos"])
+@app.post("/api/v1/documents", response_model=DocumentCreateOut, status_code=status.HTTP_201_CREATED, tags=["Documentos"], dependencies=[Depends(require_admin_key)])
 def create_document(
     body: DocumentCreateIn,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -478,7 +494,7 @@ def get_document(document_id: str):
 
 
 # 7. Edición de Lienzo y Metadatos de Documento
-@app.put("/api/v1/documents/{document_id}", response_model=DocumentUpdateOut, tags=["Documentos"])
+@app.put("/api/v1/documents/{document_id}", response_model=DocumentUpdateOut, tags=["Documentos"], dependencies=[Depends(require_admin_key)])
 def update_document(document_id: str, body: DocumentUpdateIn, response: Response):
     conn = get_connection()
     try:
@@ -604,7 +620,7 @@ async def live_preview_ws(websocket: WebSocket, document_id: str):
 
 
 # 9. Solicitud de Auditoría al Agente Experto
-@app.post("/api/v1/documents/{document_id}/submit-review", response_model=SubmitReviewOut, tags=["Auditoría"])
+@app.post("/api/v1/documents/{document_id}/submit-review", response_model=SubmitReviewOut, tags=["Auditoría"], dependencies=[Depends(require_admin_key)])
 def submit_review(
     document_id: str,
     response: Response,
@@ -653,7 +669,7 @@ def submit_review(
 
 
 # 10. Recepción de Dictamen del Agente Experto (Callback)
-@app.post("/api/v1/documents/{document_id}/review-report", response_model=ReviewReportOut, tags=["Auditoría"])
+@app.post("/api/v1/documents/{document_id}/review-report", response_model=ReviewReportOut, tags=["Auditoría"], dependencies=[Depends(require_admin_key)])
 def receive_review_report(
     document_id: str,
     body: ReviewReportIn,
@@ -696,7 +712,7 @@ def receive_review_report(
 
 
 # 11. Publicación de Documento y Disparo a Pipeline Estático
-@app.post("/api/v1/documents/{document_id}/publish", response_model=PublishOut, tags=["Documentos"])
+@app.post("/api/v1/documents/{document_id}/publish", response_model=PublishOut, tags=["Documentos"], dependencies=[Depends(require_admin_key)])
 def publish_document(
     document_id: str,
     response: Response,
@@ -765,7 +781,7 @@ def publish_document(
 
 
 # 12. Archivado Definitivo de Publicación
-@app.post("/api/v1/documents/{document_id}/archive", response_model=ArchiveOut, tags=["Documentos"])
+@app.post("/api/v1/documents/{document_id}/archive", response_model=ArchiveOut, tags=["Documentos"], dependencies=[Depends(require_admin_key)])
 def archive_document(
     document_id: str,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -801,7 +817,7 @@ def archive_document(
 
 
 # 13. Eliminación Física de Borrador
-@app.delete("/api/v1/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Documentos"])
+@app.delete("/api/v1/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Documentos"], dependencies=[Depends(require_admin_key)])
 def delete_document(document_id: str):
     conn = get_connection()
     try:
