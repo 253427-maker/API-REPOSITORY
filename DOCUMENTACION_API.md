@@ -209,6 +209,14 @@ python -m uvicorn app.main:app --reload --port 8000
   - `422 Unprocessable Entity`: si `date_from > date_to`.
   - `504 Gateway Timeout`: si `CMS_EXTERNAL_MODE=live` sin URL configurada.
 
+### 4.3 Extensión pública para el blog (fuera de los 14 endpoints del PDF)
+
+#### 15. Listar documentos publicados — `GET /api/v1/public/documents`
+- **Propósito**: permitir que el blog público (`karenlizhelloworld.vercel.app`) consulte entradas ya publicadas sin listar borradores ni exigir `X-API-Key`. Se documenta explícitamente como extensión adicional fuera del contrato original.
+- **Query params opcionales**: `?content_type=DEV_BLOG`, `?limit=20` (`1..100`).
+- **Respuestas**:
+  - `200 OK`: `{ "items": [{ document_id, title, slug, content_type, metadata_values, canvas_blocks, published_at, updated_at }] }` (solo registros con `status == "PUBLICADO"`).
+
 ---
 
 ## 5. Formato de errores

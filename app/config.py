@@ -19,6 +19,7 @@ _DEFAULT_CORS = [
     "http://127.0.0.1:5173",
     "http://localhost:4173",
     "http://127.0.0.1:4173",
+    "https://karenlizhelloworld.vercel.app",
 ]
 
 _EXTRA_CORS = [

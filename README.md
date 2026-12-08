@@ -66,6 +66,10 @@ python -m pytest -v
 13. `DELETE /api/v1/documents/{document_id}` (`204`, `404`, `409`)
 14. `GET /api/v1/documents/{document_id}/metrics` (`200`, `404`, `409`, `504`)
 
+### Extensión adicional para el blog público (fuera de los 14 endpoints del PDF)
+
+- `GET /api/v1/public/documents` (`200`, `?content_type`, `?limit`): ruta de solo lectura agregada como extensión para que el blog (`karenlizhelloworld.vercel.app`) pueda listar automáticamente artículos en estado `PUBLICADO` sin exponer borradores ni requerir clave de administrador.
+
 ### Ejemplo rápido con HTTPie / curl
 
 ```bash

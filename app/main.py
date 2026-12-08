@@ -27,6 +27,8 @@ from .schemas import (
     DocumentUpdateIn,
     DocumentUpdateOut,
     MetricsOut,
+    PublicDocumentItemOut,
+    PublicDocumentListOut,
     PublishIn,
     PublishOut,
     ReviewReportIn,
@@ -860,5 +862,51 @@ def get_document_metrics(
             return MetricsOut(**data)
         except ExternalServiceUnavailableError as exc:
             raise HTTPException(status_code=504, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+# Extensión adicional (fuera de los 14 endpoints del PDF) para consumo del blog público
+@app.get(
+    "/api/v1/public/documents",
+    response_model=PublicDocumentListOut,
+    tags=["Público (Extensión Blog)"],
+)
+def list_public_documents(
+    content_type: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    conn = get_connection()
+    try:
+        params: list[Any] = []
+        where = "WHERE status = 'PUBLICADO'"
+        if content_type:
+            where += " AND content_type = ?"
+            params.append(content_type)
+
+        rows = conn.execute(
+            f"""
+            SELECT * FROM documents
+            {where}
+            ORDER BY published_at DESC, updated_at DESC
+            LIMIT ?
+            """,
+            (*params, limit),
+        ).fetchall()
+
+        items = [
+            PublicDocumentItemOut(
+                document_id=r["document_id"],
+                title=r["title"],
+                slug=r["slug"],
+                content_type=r["content_type"],
+                metadata_values=json.loads(r["metadata_values"]) if r["metadata_values"] else None,
+                canvas_blocks=json.loads(r["canvas_blocks"]),
+                published_at=r["published_at"],
+                updated_at=r["updated_at"],
+            )
+            for r in rows
+        ]
+        return PublicDocumentListOut(items=items)
     finally:
         conn.close()

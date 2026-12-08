@@ -362,3 +362,54 @@ def test_write_protection_with_x_api_key(client: TestClient):
         )
     finally:
         os.environ["CMS_ADMIN_TOKEN"] = ""
+
+
+def test_public_documents_endpoint_returns_only_published(client: TestClient):
+    res = client.post(
+        "/api/v1/documents",
+        headers={"Idempotency-Key": "pub-feed-1"},
+        json={
+            "title": "Articulo para el Blog",
+            "slug": "articulo-para-el-blog",
+            "content_type": "DEV_BLOG",
+            "template_id": "0192a3b4-0000-7000-8000-000000000001",
+            "metadata_values": {"reading_time": 4},
+            "canvas_blocks": [
+                {"block_type": "HEADING", "order_index": 1, "content_payload": {"text": "Hola Blog"}}
+            ],
+        },
+    )
+    assert res.status_code == 201
+    doc_id = res.json()["document_id"]
+
+    # En BORRADOR no debe aparecer en el feed público
+    feed_draft = client.get("/api/v1/public/documents?content_type=DEV_BLOG")
+    assert feed_draft.status_code == 200
+    assert feed_draft.json()["items"] == []
+
+    # Al publicar sí aparece
+    assert (
+        client.post(
+            f"/api/v1/documents/{doc_id}/publish",
+            headers={"Idempotency-Key": "pub-feed-2"},
+            json={"override_review_warnings": True},
+        ).status_code
+        == 200
+    )
+    feed_pub = client.get("/api/v1/public/documents?content_type=DEV_BLOG")
+    assert feed_pub.status_code == 200
+    items = feed_pub.json()["items"]
+    assert len(items) == 1
+    assert items[0]["document_id"] == doc_id
+
+    # Al archivar deja de aparecer en el feed público
+    assert (
+        client.post(
+            f"/api/v1/documents/{doc_id}/archive",
+            headers={"Idempotency-Key": "pub-feed-3"},
+        ).status_code
+        == 200
+    )
+    feed_arch = client.get("/api/v1/public/documents?content_type=DEV_BLOG")
+    assert feed_arch.status_code == 200
+    assert feed_arch.json()["items"] == []

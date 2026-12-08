@@ -192,3 +192,18 @@ class MetricsOut(BaseModel):
     ad_impressions: int
     post_lifecycle_stage: str
     simulated: bool = True
+
+
+class PublicDocumentItemOut(BaseModel):
+    document_id: str
+    title: str
+    slug: str
+    content_type: str
+    metadata_values: dict[str, Any] | None = None
+    canvas_blocks: list[CanvasBlockOut]
+    published_at: str | None = None
+    updated_at: str
+
+
+class PublicDocumentListOut(BaseModel):
+    items: list[PublicDocumentItemOut]
